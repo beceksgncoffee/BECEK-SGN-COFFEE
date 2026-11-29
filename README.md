@@ -1,4 +1,4 @@
-# Kopi Saya — Kasir, Absensi, dan Manajemen Coffee Shop
+# Becek.sgn — Kasir, Absensi, dan Manajemen Coffee Shop (Kupang, NTT)
 
 Satu halaman web (`index.html`) dengan database Supabase, tiga peran akses, dan sinkron antar perangkat.
 Deploy: GitHub Pages. Database: Supabase (Postgres). Ekspor ke Excel tersedia di Pengaturan.
@@ -17,6 +17,7 @@ Deploy: GitHub Pages. Database: Supabase (Postgres). Ekspor ke Excel tersedia di
 | HPP produk (rincian bahan, margin, saran harga) | ✔ | ✔ | ✘ |
 | Keuangan | ✔ | ✔ tanpa biaya Gaji | ✘ |
 | Menu, karyawan, daftar tugas | ✔ | ✔ | ✘ |
+| QRIS otomatis (AirPay) | ✔ | ✔ | ✔ |
 | Tarif gaji, penggajian | ✔ | ✘ | ✘ |
 | Pengaturan toko (pajak, unit) | ✔ | ✘ | ✘ |
 | Kelola pengguna dan peran | ✔ | ✘ | ✘ |
@@ -38,9 +39,27 @@ Aturan ini ditegakkan di database (Row Level Security), bukan hanya disembunyika
    Muat ulang aplikasi. Ini satu-satunya langkah yang harus lewat SQL, supaya tidak ada orang asing yang bisa mengangkat dirinya jadi pemilik.
 5. **Karyawan lain** mendaftar sendiri, lalu muncul di *Pengaturan → Pengguna dan akses* sebagai **Menunggu**. Pilih peran Kasir/Manajer, tekan *Simpan*.
 
+## Pasang di semua perangkat (PWA)
+
+Aplikasi bisa dipasang seperti aplikasi biasa dari browser, tanpa toko aplikasi. Harus dibuka lewat alamat **https** (GitHub Pages sudah https).
+
+| Perangkat | Cara |
+|---|---|
+| Android (Chrome) | Tombol **Pasang aplikasi** di pojok atas, atau menu ⋮ → *Instal aplikasi* |
+| iPhone / iPad (Safari) | Ketuk **Bagikan** → **Tambah ke Layar Utama** |
+| Windows / Linux / ChromeOS (Chrome, Edge) | Ikon instal di bilah alamat, atau tombol **Pasang aplikasi** |
+| Mac (Chrome, Edge) | Ikon instal di bilah alamat. Safari: *File → Tambahkan ke Dock* |
+
+Setelah terpasang, aplikasi terbuka layar penuh dengan ikon sendiri. Tampilan cangkang bisa dibuka tanpa internet, tetapi **data dan transaksi tetap butuh internet**.
+Versi baru muncul otomatis; jika ada pembaruan, muncul tombol *Muat ulang*.
+
+## QRIS otomatis dengan AirPay
+
+Lihat **[docs/AIRPAY.md](docs/AIRPAY.md)**: cara menyimpan API key dengan aman di Supabase (Edge Function Secrets), deploy fungsi, webhook, uji sandbox, dan produksi.
+
 ## Deploy ke GitHub Pages
 
-1. Buat repo, unggah isi folder ini (`index.html`, `supabase/`, `.github/`, `README.md`).
+1. Buat repo, unggah seluruh isi folder ini (`index.html`, `paid.html`, `manifest.webmanifest`, `sw.js`, `icons/`, `supabase/`, `docs/`, `.github/`, `README.md`).
 2. Repo → *Settings → Pages → Build and deployment → Source: GitHub Actions*.
 3. Push ke branch `main`. Alamat situs muncul di tab *Actions*.
 

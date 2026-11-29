@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark">
-<title>Kopi Saya</title>
+<meta name="theme-color" content="#7A4A2B">
+<meta name="application-name" content="Becek.sgn"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Becek.sgn"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png"><link rel="icon" href="icons/favicon-48.png" sizes="48x48" type="image/png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Becek.sgn</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>html{-webkit-text-size-adjust:100%}body{margin:0;font:14px/1.45 system-ui,sans-serif}[hidden]{display:none!important}img{max-width:100%}</style>
 <style>
@@ -243,6 +246,11 @@ tr.tot td{font-weight:700;border-top:2px solid var(--line);border-bottom:0}
 .who .me{font-weight:600;color:var(--ink)}
 .gate{min-height:80vh;display:grid;place-items:center}
 .gate .card{width:min(100%,420px)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:44px;height:44px;border-radius:50%;flex:none}
+.logo-big{border-radius:50%}
+.qrisbox{margin:10px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.qrisbox iframe{display:block;width:100%;height:min(60vh,520px);border:0}
 .gate select,.tbl select{font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
 </style>
 </head><body>
@@ -277,10 +285,10 @@ var toastT;
 function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on')},2600)}
 
 /* ---------- state ---------- */
-var DEF={shopName:'Kopi Saya',taxPct:0,grace:5,lateCut:0,units:['Toko','Keliling 1']};
+var DEF={shopName:'Becek.sgn',taxPct:0,grace:5,lateCut:0,units:['Toko','Keliling 1']};
 var S={
   menu:[],staff:[],sales:[],att:[],cash:[],cfg:[],stock:[],stockin:[],exp:[],payadj:[],tpl:[],done:[],v:0,cutDay:'',got:{},finMonth:dayStr().slice(0,7),payMonth:dayStr().slice(0,7),
-  users:[],roleSel:{},hppTgt:ls.get('kk:hpptgt',65),hppMonth:dayStr().slice(0,7),tab:'kasir',cart:[],cat:'Semua',disc:{type:'rp',val:0},cartOpen:false,
+  pays:[],users:[],roleSel:{},hppTgt:ls.get('kk:hpptgt',65),hppMonth:dayStr().slice(0,7),tab:'kasir',cart:[],cat:'Semua',disc:{type:'rp',val:0},cartOpen:false,
   channel:ls.get('kk:channel',''),cashier:ls.get('kk:cashier',''),
   repDate:dayStr(),repCh:'Semua',attDate:dayStr(),attMonth:dayStr().slice(0,7)
 };
@@ -316,6 +324,7 @@ function errText(e){
   if(/sale_price_mismatch/.test(m))return 'Harga di perangkat ini sudah berubah. Muat ulang halaman lalu ulangi transaksi.';
   if(/sale_invalid/.test(m))return 'Data transaksi tidak valid. Muat ulang halaman lalu ulangi.';
   if(/sale_locked/.test(m))return 'Transaksi tidak bisa diubah, hanya bisa dibatalkan.';
+  if(/qris_not_paid/.test(m))return 'Pembayaran QRIS belum terkonfirmasi server, atau sudah dipakai transaksi lain.';
   if(/last_owner/.test(m))return 'Tidak bisa menurunkan satu-satunya Pemilik.';
   if(c==='42501'||/row-level security|forbidden|permission denied/i.test(m))return 'Peran Anda tidak diizinkan melakukan ini, atau data sudah dihapus perangkat lain.';
   if(c==='PGRST301'||/JWT/i.test(m))return 'Sesi berakhir. Masuk lagi.';
@@ -376,7 +385,7 @@ var Store={
     });
     if(isOwner())tasks.push(self.fetchTable('staffpay',0).then(function(m){self.rows.staffpay=m}));
     return Promise.all(tasks).then(function(){
-      self.err='';COLS.forEach(function(c){self.emit(c[0])});draw();
+      self.err='';COLS.forEach(function(c){self.emit(c[0])});draw();self.fetchPays();
     }).catch(function(e){
       self.err=/Failed to fetch|NetworkError|Load failed/i.test(String(e&&e.message))?'Tidak ada koneksi ke server.':'Gagal memuat data: '+((e&&e.message)||'kesalahan tidak dikenal');
       COLS.forEach(function(c){S.got[c[1]]=true});draw();
@@ -526,6 +535,9 @@ function enter(session){
   });
 }
 function initApp(){
+  if(window.top!==window.self){
+    $('#app').innerHTML='<div class="gate"><div class="card" style="text-align:center"><h2>Pembayaran diterima</h2><p class="muted">Halaman ini tidak perlu dibuka di sini. Kembali ke layar kasir.</p></div></div>';return;
+  }
   if(!window.supabase||!window.supabase.createClient){screen='fatal';draw();return}
   Store.sb=window.supabase.createClient(CONFIG.url,CONFIG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   if(/type=recovery/.test(location.hash))recovery=true;
@@ -603,7 +615,7 @@ function gateAct(act,id,v,t){
 }
 function drawGate(){
   var h='',msg=authMsg?'<p class="notice '+(authOk?'':'bad')+'" role="alert">'+esc(authMsg)+'</p>':'';
-  var title='<h1 style="font-size:24px;margin-bottom:4px">Kopi Saya</h1>';
+  var title='<div style="text-align:center;margin-bottom:10px"><img class="logo-big" src="icons/logo.png" alt="Becek.sgn" width="132" height="132"><h1 style="font-size:22px;margin:6px 0 0">Becek.sgn</h1><p class="muted small">Kupang · NTT</p></div>';
   if(screen==='boot')h='<div class="card">'+title+'<p class="muted">Menghubungkan ke server…</p></div>';
   else if(screen==='fatal')h='<div class="card">'+title+'<p class="notice bad">Pustaka Supabase gagal dimuat. Periksa koneksi internet lalu muat ulang.</p><button class="btn primary" data-act="reload">Muat ulang</button></div>';
   else if(screen==='setup')h='<div class="card">'+title+'<p class="notice warn">Database belum disiapkan. Pemilik perlu menjalankan file <strong>schema.sql</strong> di Supabase (SQL Editor), lalu muat ulang halaman ini.</p><div class="acts"><button class="btn" data-act="logout">Keluar</button><button class="btn primary" data-act="reload">Muat ulang</button></div></div>';
@@ -619,7 +631,7 @@ function drawGate(){
       '<button class="btn primary" type="submit"'+(authBusy?' disabled':'')+'>'+(su?'Daftar':'Masuk')+'</button></form>'+
       (su?'<p class="muted small" style="margin-top:10px">Akun baru belum punya akses sampai Pemilik memberi peran.</p>':'<button class="btn ghost sm" style="margin-top:8px" data-act="forgot">Lupa kata sandi?</button>')+'</div>';
   }
-  $('#app').innerHTML='<div class="gate">'+h+'</div>';
+  $('#app').innerHTML='<div class="gate">'+iosHint()+h+(installBtn()?'<div style="margin-top:10px;text-align:center">'+installBtn()+'</div>':'')+'</div>';
   var f=$('[data-focus]');if(f&&screen==='recovery')f.focus();
 }
 function usersCard(){
@@ -654,12 +666,14 @@ function draw(){
   else if(!Store.live)note='<div class="notice warn">Sinkronisasi antar perangkat terputus, mencoba menyambung lagi. Selama terputus, perubahan baru bisa gagal tersimpan.</div>';
   var lows=lowStock().length;
   if(!allowedTab(S.tab))S.tab='kasir';
+  note+=iosHint()+(S.updateReady?'<div class="notice">Versi baru tersedia. <button class="btn sm primary" data-act="updatenow">Muat ulang</button></div>':'');
+  if(S.tab==='kasir')note+=qrisPendingNote();
   if(S.tab==='kasir'&&lows)note+='<div class="notice warn">'+lows+' bahan hampir habis. '+(allowedTab('stok')?'<button class="btn ghost sm" data-act="tab" data-v="stok">Lihat daftar belanja</button>':'Kabari manajer.')+'</div>';
   var pend=isOwner()?S.users.filter(function(u){return u.role==='none'}).length:0;
   var all=[['kasir','Kasir'],['absensi','Absensi'],['stok','Stok'+(lows?' ('+lows+')':'')],['hpp','HPP'],['keuangan','Keuangan'],['gaji','Gaji'],['tugas','Tugas'],['laporan','Laporan'],['pengaturan','Pengaturan'+(pend?' ('+pend+')':'')]];
   var tabs=all.filter(function(t){return allowedTab(t[0])});
-  var who='<div class="who"><span class="pill '+(Store.live?'ok':'warn')+'">'+(Store.live?'Tersambung':'Menyambung…')+'</span><span class="me">'+esc(ME.name||ME.email||'')+' · '+ROLE_LABEL[ME.role]+'</span><button class="btn ghost sm" data-act="logout">Keluar</button></div>';
-  var html='<header class="top"><div><h1>'+esc(c.shopName)+'</h1><p class="sub">'+esc(longDate(dayStr()))+'</p></div>'+who+'<div class="clock" id="clock">'+hm(new Date().toISOString())+'</div></header>'+note+
+  var who='<div class="who"><span class="pill '+(Store.live?'ok':'warn')+'">'+(Store.live?'Tersambung':'Menyambung…')+'</span><span class="me">'+esc(ME.name||ME.email||'')+' · '+ROLE_LABEL[ME.role]+'</span><button class="btn ghost sm" data-act="logout">Keluar</button>'+installBtn()+'</div>';
+  var html='<header class="top"><div class="brand"><img class="logo" src="icons/logo.png" alt="" width="44" height="44"><div><h1>'+esc(c.shopName)+'</h1><p class="sub">'+esc(longDate(dayStr()))+'</p></div></div>'+who+'<div class="clock" id="clock">'+hm(new Date().toISOString())+'</div></header>'+note+
     '<nav class="tabs" role="tablist">'+tabs.map(function(t){return '<button class="tab" role="tab" aria-selected="'+(S.tab===t[0])+'" data-act="tab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav>'+
     '<main>'+viewFor()+'</main>'+bottomNav(lows);
   $('#app').innerHTML=html;
@@ -793,7 +807,7 @@ function viewPengaturan(){
   var menu=S.menu.slice().sort(function(a,b){return (a.cat||'').localeCompare(b.cat||'')||(a.name||'').localeCompare(b.name||'')});
   var staff=S.staff.slice().sort(function(a,b){return (a.name||'').localeCompare(b.name||'')});
   return (isOwner()?usersCard():'')+'<div class="card"><div class="between"><div><h2 style="margin:0">Ekspor ke Excel</h2><p class="muted small" style="margin-top:3px">Semua data dalam satu file .xlsx, satu sheet per jenis. Berisi 62 hari terakhir. Bisa dibuka di Excel atau diunggah ke Google Sheets. Salinan saja: mengubah file tidak mengubah aplikasi.</p></div><button class="btn primary" data-act="exportxlsx">Unduh Excel</button></div></div>'+
-    '<div class="card"><div class="between"><h2 style="margin:0">Toko</h2>'+(isOwner()?'<button class="btn sm" data-act="shopedit">Ubah</button>':'')+'</div><ul class="lst" style="margin-top:8px"><li><span>Nama usaha</span><strong>'+esc(c.shopName)+'</strong></li><li><span>Unit penjualan</span><span>'+esc(c.units.join(', '))+'</span></li><li><span>Pajak</span><span>'+(c.taxPct?c.taxPct+'%':'Tidak dipakai')+'</span></li><li><span>Toleransi terlambat</span><span>'+c.grace+' menit</span></li><li><span>Potongan terlambat</span><span>'+(c.lateCut?rp(c.lateCut)+' per menit':'Tidak dipakai')+'</span></li></ul></div>'+
+    '<div class="card"><div class="between"><h2 style="margin:0">Toko</h2>'+(isOwner()?'<button class="btn sm" data-act="shopedit">Ubah</button>':'')+'</div><ul class="lst" style="margin-top:8px"><li><span>Nama usaha</span><strong>'+esc(c.shopName)+'</strong></li><li><span>Unit penjualan</span><span>'+esc(c.units.join(', '))+'</span></li><li><span>Pajak</span><span>'+(c.taxPct?c.taxPct+'%':'Tidak dipakai')+'</span></li><li><span>Toleransi terlambat</span><span>'+c.grace+' menit</span></li><li><span>Potongan terlambat</span><span>'+(c.lateCut?rp(c.lateCut)+' per menit':'Tidak dipakai')+'</span></li><li><span>Mode QRIS</span><span>'+(c.qrisMode==='airpay'?'AirPay (otomatis)':'Manual')+'</span></li></ul></div>'+
     '<div class="card"><div class="between" style="margin-bottom:8px"><h2 style="margin:0">Menu ('+menu.length+')</h2><button class="btn primary sm" data-act="menunew">Tambah menu</button></div>'+
     (menu.length?'<div class="tbl"><table><thead><tr><th>Nama</th><th>Kategori</th><th class="r">Harga</th><th class="r">HPP</th><th></th></tr></thead><tbody>'+menu.map(function(m){
       return '<tr><td><strong>'+esc(m.name)+'</strong>'+(m.sample?' <span class="pill acc">contoh</span>':'')+(m.active===false?' <span class="pill">Nonaktif</span>':'')+'</td><td>'+esc(m.cat||'')+'</td><td class="n r">'+rp(m.price)+'</td><td class="n r">'+(menuCost(m)?rp(menuCost(m)):'–')+(m.rec&&m.rec.length?' <span class="pill ok">resep</span>':'')+'</td><td class="r"><button class="btn sm" data-act="menuedit" data-id="'+esc(m.id)+'">Ubah</button></td></tr>';
@@ -1254,7 +1268,10 @@ function modal(html){
   $('#modal').innerHTML='<div class="overlay" data-act="ovl"><div class="dialog" role="dialog" aria-modal="true">'+html+'</div></div>';
   var f=$('#modal [data-focus]');if(f)f.focus();
 }
-function closeModal(){$('#modal').innerHTML='';P=null}
+function closeModal(force){
+  if(force!==true&&P&&P.qris&&P.qris.status==='pending'){toast('Batalkan pembayaran QRIS dulu, atau tunggu sampai selesai.');return}
+  $('#modal').innerHTML='';P=null
+}
 
 function receiptText(s){
   var c=cfg(),w=32,L=[];
@@ -1278,7 +1295,7 @@ function receiptText(s){
   return L.join('\n');
 }
 function showReceipt(s,fresh){
-  modal('<h2>'+(fresh?'Pembayaran berhasil':'Transaksi '+esc(s.no))+'</h2>'+(s.void?'<p class="notice bad">Transaksi ini dibatalkan.</p>':'')+'<pre class="rc" id="rcText">'+esc(receiptText(s))+'</pre><div class="acts"><button class="btn" data-act="copyrc">Salin struk</button>'+(fresh?'<button class="btn primary" data-act="closemodal" data-focus>Pesanan baru</button>':'<button class="btn" data-act="closemodal">Tutup</button>')+'</div>'+(!fresh&&!s.void&&isMgr()?'<div class="acts"><button class="btn danger" data-act="void" data-id="'+esc(s.id)+'" data-confirm="Klik lagi untuk membatalkan">Batalkan transaksi</button></div>':''));
+  modal('<h2>'+(fresh?'Pembayaran berhasil':'Transaksi '+esc(s.no))+'</h2>'+(s.void?'<p class="notice bad">Transaksi ini dibatalkan.</p>':'')+'<pre class="rc" id="rcText">'+esc(receiptText(s))+'</pre><div class="acts"><button class="btn" data-act="copyrc">Salin struk</button>'+(fresh?'<button class="btn primary" data-act="closemodal" data-focus>Pesanan baru</button>':'<button class="btn" data-act="closemodal">Tutup</button>')+'</div>'+(!fresh&&!s.void&&isMgr()?''+(s.pay==='QRIS'&&s.payRef?'<p class="notice warn">Transaksi QRIS: membatalkan di sini tidak mengembalikan uang pelanggan. Lakukan refund lewat dasbor AirPay.</p>':'')+'<div class="acts"><button class="btn danger" data-act="void" data-id="'+esc(s.id)+'" data-confirm="Klik lagi untuk membatalkan">Batalkan transaksi</button></div>':''));
 }
 
 /* ---------- payment ---------- */
@@ -1303,6 +1320,7 @@ function updateChange(){
 }
 function finishSale(){
   if(!P||!S.cart.length)return;
+  if(P.method==='QRIS'&&qrisOn()&&!(P.qris&&P.qris.status==='paid')){startQris();return}
   if(P.method==='Tunai'&&P.received>0&&P.received<P.T.total){toast('Uang diterima kurang dari total');return}
   var T=P.T,now=new Date(),day=dayStr(now);
   var n=S.sales.filter(function(s){return s.day===day}).length+1,mk=function(k){return day.replace(/-/g,'').slice(2)+'-'+String(k).padStart(3,'0')};
@@ -1312,12 +1330,14 @@ function finishSale(){
     items:S.cart.map(function(i){return {id:i.id,name:i.name,qty:i.qty,price:i.price,cost:i.cost||0,rec:i.rec||[]}}),
     sub:T.sub,disc:T.disc,tax:T.tax,total:T.total,pay:P.method,received:recv,change:Math.max(0,recv-T.total),
     cashier:P.cashier||'',note:P.note||'',void:false};
+  if(P.qris&&P.qris.id)doc.payRef=P.qris.id;
   var id=uid();
   var btn=$('#finishBtn');if(btn)btn.disabled=true;
   save('sales',id,doc).then(function(ok){
-    if(!ok){if(btn)btn.disabled=false;return}
+    if(!ok){if(btn)btn.disabled=false;if(P&&P.qris&&P.qris.status==='paid')qrisRetry();return}
     S.cashier=P.cashier||'';ls.set('kk:cashier',S.cashier);
     S.cart=[];S.disc={type:'rp',val:0};S.cartOpen=false;
+    if(qrisOn())Store.fetchPays();
     showReceipt(Object.assign({id:id},doc),true);
     render();
   });
@@ -1386,7 +1406,7 @@ function openStaff(id){
 }
 function openShop(){
   var c=cfg();
-  modal('<h2>Info toko</h2><form data-form="shop" class="stack"><label class="f">Nama usaha<input name="shopName" required value="'+esc(c.shopName)+'" data-focus></label><label class="f">Unit penjualan (pisahkan dengan koma)<input name="units" required value="'+esc(c.units.join(', '))+'"></label><div class="row"><label class="f">Pajak (%)<input name="taxPct" type="number" min="0" max="100" step="0.5" value="'+(c.taxPct||0)+'"></label><label class="f">Toleransi terlambat (menit)<input name="grace" type="number" min="0" max="120" value="'+c.grace+'"></label></div><label class="f">Potongan terlambat per menit (Rp)<input name="lateCut" type="number" min="0" value="'+(c.lateCut||0)+'"></label><p class="muted small">Isi pajak 0 jika tidak dipakai. Mengganti nama unit tidak mengubah transaksi lama.</p><div class="acts"><button type="button" class="btn" data-act="closemodal">Batal</button><button class="btn primary" type="submit">Simpan</button></div></form>');
+  modal('<h2>Info toko</h2><form data-form="shop" class="stack"><label class="f">Nama usaha<input name="shopName" required value="'+esc(c.shopName)+'" data-focus></label><label class="f">Unit penjualan (pisahkan dengan koma)<input name="units" required value="'+esc(c.units.join(', '))+'"></label><div class="row"><label class="f">Pajak (%)<input name="taxPct" type="number" min="0" max="100" step="0.5" value="'+(c.taxPct||0)+'"></label><label class="f">Toleransi terlambat (menit)<input name="grace" type="number" min="0" max="120" value="'+c.grace+'"></label></div><label class="f">Potongan terlambat per menit (Rp)<input name="lateCut" type="number" min="0" value="'+(c.lateCut||0)+'"></label><label class="f">Mode QRIS<select name="qrisMode"><option value="manual"'+(c.qrisMode!=='airpay'?' selected':'')+'>Manual (QRIS statis, kasir mencatat sendiri)</option><option value="airpay"'+(c.qrisMode==='airpay'?' selected':'')+'>AirPay (otomatis, diverifikasi server)</option></select></label><p class="muted small">Aktifkan AirPay hanya setelah fungsi server dan secret terpasang dan sudah diuji di sandbox. Isi pajak 0 jika tidak dipakai. Mengganti nama unit tidak mengubah transaksi lama.</p><div class="acts"><button type="button" class="btn" data-act="closemodal">Batal</button><button class="btn primary" type="submit">Simpan</button></div></form>');
 }
 function handleForm(f){
   if(gateForm(f))return;
@@ -1413,7 +1433,7 @@ function handleForm(f){
   }else if(kind==='shop'){
     var units=v('units').split(',').map(function(x){return x.trim()}).filter(function(x,i,a){return x&&a.indexOf(x)===i});
     if(!units.length){toast('Isi minimal satu unit');return}
-    save('settings','main',{shopName:v('shopName')||DEF.shopName,units:units,taxPct:Math.max(0,Math.min(100,parseFloat(v('taxPct'))||0)),grace:Math.max(0,num(v('grace'))),lateCut:Math.max(0,num(v('lateCut')))}).then(function(ok){if(ok){closeModal();toast('Pengaturan disimpan')}});
+    save('settings','main',{shopName:v('shopName')||DEF.shopName,units:units,taxPct:Math.max(0,Math.min(100,parseFloat(v('taxPct'))||0)),grace:Math.max(0,num(v('grace'))),lateCut:Math.max(0,num(v('lateCut'))),qrisMode:v('qrisMode')==='airpay'?'airpay':'manual'}).then(function(ok){if(ok){closeModal();toast('Pengaturan disimpan')}});
   }else if(kind==='attfix'){
     var st=S.staff.filter(function(x){return x.id===id})[0];if(!st)return;
     var day=S.attDate,tin=v('in'),tout=v('out');
@@ -1442,6 +1462,8 @@ document.addEventListener('click',function(e){
   if(act==='ovl'){if(e.target===t)closeModal();return}
   if(gateAct(act,id,v,t))return;
   if(hppAct(act,id,v))return;
+  if(qrisAct(act))return;
+  if(pwaAct(act))return;
   if(t.hasAttribute('data-confirm')&&!t.classList.contains('armed')){
     t.classList.add('armed');t.setAttribute('data-orig',t.textContent);t.textContent=t.getAttribute('data-confirm');
     setTimeout(function(){if(t.isConnected){t.classList.remove('armed');t.textContent=t.getAttribute('data-orig')}},4000);
@@ -1473,7 +1495,8 @@ document.addEventListener('click',function(e){
     case 'method':
       if(!P)break;P.method=v;
       document.querySelectorAll('.methods .btn').forEach(function(b){b.setAttribute('aria-pressed',String(b===t))});
-      $('#cashBox').hidden=v!=='Tunai';updateChange();break;
+      $('#cashBox').hidden=v!=='Tunai';updateChange();
+      var fb=$('#finishBtn');if(fb)fb.textContent=(v==='QRIS'&&qrisOn())?'Tampilkan QRIS':'Selesaikan';break;
     case 'quick':{var r=$('#payRecv');if(r){r.value=v;P.received=+v;updateChange()}break}
     case 'finish':finishSale();break;
     case 'closemodal':closeModal();break;
@@ -1623,6 +1646,140 @@ document.addEventListener('change',function(e){
   else if(k==='month'&&t.value)S.hppMonth=t.value;
   render();
 });
+
+/* ---------- QRIS AirPay (kunci rahasia hanya di server / Edge Function) ---------- */
+function qrisOn(){return cfg().qrisMode==='airpay'}
+function qrisErr(e){
+  var c=e&&e.message;
+  if(c==='not_configured')return 'QRIS AirPay belum disiapkan di server (secret belum diisi).';
+  if(c==='not_deployed')return 'Fungsi AirPay belum di-deploy di Supabase.';
+  if(c==='unauthorized')return 'Sesi habis. Masuk lagi.';
+  if(c==='airpay_error')return 'AirPay menolak permintaan'+(e.code?' ('+e.code+')':'')+'. Coba lagi, atau ubah Mode QRIS ke Manual.';
+  if(c==='too_many_pending')return 'Terlalu banyak QRIS tertunda. Tunggu atau batalkan yang lama.';
+  if(c==='invalid_amount')return 'Untuk QRIS, total harus antara Rp 1.000 dan Rp 10.000.000.';
+  if(/Failed to fetch|NetworkError|Load failed/i.test(String(c))||navigator.onLine===false)return 'Tidak ada koneksi. QRIS belum dibuat.';
+  return 'Gagal membuat QRIS. Coba lagi.';
+}
+function qrisCall(fn,body){
+  return Store.sb.functions.invoke(fn,{body:body}).then(function(r){
+    if(!r.error)return r.data;
+    var er=r.error,ctx=er.context;
+    if(er.name==='FunctionsFetchError')throw new Error('Failed to fetch');
+    var st=ctx&&ctx.status;
+    return (ctx&&ctx.json?ctx.json().catch(function(){return null}):Promise.resolve(null)).then(function(j){
+      var e=new Error(st===404&&!(j&&j.error)?'not_deployed':((j&&j.error)||'qris_error'));
+      e.code=j&&j.code;throw e;
+    });
+  });
+}
+Store.fetchPays=function(){
+  var self=this;
+  if(!self.sb||!ME)return Promise.resolve();
+  return self.sb.from('kk_payments').select('id,amount,created_at').eq('status','paid').is('sale_id',null).gte('created_at',new Date(Date.now()-864e5).toISOString()).then(function(r){
+    S.pays=r.error?[]:(r.data||[]);render();
+  });
+};
+function qrisPendingNote(){
+  if(!qrisOn()||!S.pays.length)return '';
+  return '<div class="notice warn">Ada pembayaran QRIS yang sudah masuk tetapi belum jadi transaksi: '+S.pays.map(function(p){return rp(p.amount)+' ('+hm(p.created_at)+')'}).join(', ')+'. Susun ulang pesanan dengan total yang sama lalu pilih QRIS, pembayaran ini otomatis dipakai.</div>';
+}
+function startQris(){
+  if(!P)return;
+  var T=P.T,re=S.pays.filter(function(p){return Number(p.amount)===T.total})[0];
+  if(re){P.qris={id:re.id,status:'paid'};toast('Memakai pembayaran QRIS yang sudah masuk');finishSale();return}
+  var btn=$('#finishBtn');if(btn){btn.disabled=true;btn.textContent='Membuat QRIS…'}
+  qrisCall('airpay-create',{amount:T.total}).then(function(r){
+    if(!P)return;
+    P.qris={id:r.id,url:r.checkout_url,status:'pending'};
+    showQrisWait();pollQris(r.id);
+  }).catch(function(e){
+    var b=$('#finishBtn');if(b){b.disabled=false;b.textContent='Tampilkan QRIS'}
+    toast(qrisErr(e));
+  });
+}
+function showQrisWait(){
+  var u=String(P.qris.url||''),ok=/^https:\/\//.test(u);
+  modal('<h2>Pembayaran QRIS</h2><div class="between"><div class="big" style="margin:0">'+rp(P.T.total)+'</div><span class="pill warn">Menunggu pembayaran…</span></div>'+
+    (ok?'<div class="qrisbox"><iframe id="qrisFrame" src="'+esc(u)+'" title="QRIS pembayaran" allow="clipboard-write" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"></iframe></div>':'<p class="notice bad">Tautan pembayaran tidak valid.</p>')+
+    '<p class="muted small" id="qrisMsg">Minta pelanggan memindai kode di atas dengan e-wallet atau m-banking. Layar ini otomatis lanjut setelah pembayaran terkonfirmasi.</p>'+
+    '<div class="acts"><button class="btn sm" data-act="qrisopen">Kode tidak tampil? Buka di tab baru</button><button class="btn sm" data-act="qriscopy">Salin tautan</button></div>'+
+    '<div class="acts"><button class="btn danger" data-act="qriscancel">Batalkan pembayaran</button></div>');
+}
+function pollQris(id){
+  setTimeout(function(){
+    if(!P||!P.qris||P.qris.id!==id||P.qris.status!=='pending')return;
+    qrisCall('airpay-status',{id:id}).then(function(r){
+      if(!P||!P.qris||P.qris.id!==id)return;
+      P.qris.status=r.status;
+      if(r.status==='paid'){var m=$('#qrisMsg');if(m)m.textContent='Pembayaran diterima. Menyimpan transaksi…';finishSale();return}
+      if(r.status==='pending'){pollQris(id);return}
+      qrisEnded(r.status);
+    }).catch(function(){pollQris(id)});
+  },3000);
+}
+function qrisEnded(st){
+  var txt={expired:'Waktu pembayaran QRIS habis.',cancelled:'Pembayaran QRIS dibatalkan.',failed:'Pembayaran QRIS gagal diverifikasi (jumlah tidak cocok). Hubungi pemilik.'}[st]||'Pembayaran QRIS tidak selesai.';
+  modal('<h2>QRIS tidak selesai</h2><p class="notice bad">'+esc(txt)+'</p><div class="acts"><button class="btn" data-act="closemodal">Tutup</button><button class="btn primary" data-act="qrisagain">Buat QRIS baru</button></div>');
+}
+function qrisRetry(){
+  modal('<h2>Pembayaran diterima</h2><p class="notice warn">Uang QRIS sudah masuk, tetapi transaksi belum tersimpan. Jangan buat QRIS baru. Tekan Coba simpan lagi.</p><div class="acts"><button class="btn primary" data-act="finish" data-focus>Coba simpan lagi</button></div>');
+}
+function qrisAct(act){
+  switch(act){
+    case 'qrisopen':{
+      if(!P||!P.qris)return true;
+      var w=null;try{w=window.open(P.qris.url,'_blank','noopener')}catch(e){}
+      if(!w)toast('Pop-up diblokir. Tekan Salin tautan lalu buka di browser.');
+      return true;
+    }
+    case 'qriscopy':{
+      if(!P||!P.qris)return true;
+      var u=P.qris.url;
+      (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(function(){toast('Tautan disalin')},function(){toast('Tidak bisa menyalin otomatis')});
+      return true;
+    }
+    case 'qriscancel':{
+      if(!P||!P.qris)return true;
+      qrisCall('airpay-status',{id:P.qris.id,cancel:true}).then(function(r){
+        if(r.status==='paid'){return}
+        if(P&&P.qris)P.qris.status='cancelled';closeModal(true);toast('Pembayaran QRIS dibatalkan');
+      }).catch(function(e){toast(qrisErr(e))});
+      return true;
+    }
+    case 'qrisagain':closeModal(true);openPay();return true;
+  }
+  return false;
+}
+
+/* ---------- PWA: pasang ke perangkat ---------- */
+var installEv=null;
+function isStandalone(){return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true}
+function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();installEv=e;draw()});
+window.addEventListener('appinstalled',function(){installEv=null;toast('Aplikasi terpasang');draw()});
+function installBtn(){return (!isStandalone()&&installEv)?'<button class="btn sm" data-act="install">Pasang aplikasi</button>':''}
+function iosHint(){
+  if(isStandalone()||!isIOS()||ls.get('kk:iosHint',0))return '';
+  return '<div class="notice">Pasang di iPhone atau iPad: buka di Safari, ketuk <strong>Bagikan</strong>, lalu <strong>Tambah ke Layar Utama</strong>. <button class="btn ghost sm" data-act="iosdismiss">Tutup</button></div>';
+}
+function pwaAct(act){
+  switch(act){
+    case 'install':if(installEv){installEv.prompt();installEv.userChoice.then(function(){installEv=null;draw()},function(){})}return true;
+    case 'iosdismiss':ls.set('kk:iosHint',1);draw();return true;
+    case 'updatenow':location.reload();return true;
+  }
+  return false;
+}
+if('serviceWorker' in navigator&&location.protocol!=='file:'){
+  window.addEventListener('load',function(){
+    navigator.serviceWorker.register('./sw.js').then(function(reg){
+      reg.addEventListener('updatefound',function(){
+        var nw=reg.installing;if(!nw)return;
+        nw.addEventListener('statechange',function(){if(nw.state==='installed'&&navigator.serviceWorker.controller){S.updateReady=true;draw()}});
+      });
+    }).catch(function(){});
+  });
+}
 
 /* ---------- boot ---------- */
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&screen==='app'&&Date.now()-Store.lastFetch>15000)Store.fetchAll()});
